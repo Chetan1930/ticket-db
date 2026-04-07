@@ -1,0 +1,772 @@
+
+<style>
+* { box-sizing: border-box; }
+body, html { margin: 0; padding: 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 16px 16px 0; border-bottom: 1px solid var(--color-border-tertiary); }
+.tab { padding: 6px 14px; border-radius: 6px 6px 0 0; border: 1px solid var(--color-border-tertiary); border-bottom: none; cursor: pointer; font-size: 13px; color: var(--color-text-secondary); background: var(--color-background-secondary); transition: all .15s; }
+.tab.active { background: var(--color-background-primary); color: var(--color-text-primary); font-weight: 500; border-bottom: 1px solid var(--color-background-primary); margin-bottom: -1px; }
+.tab:hover:not(.active) { color: var(--color-text-primary); }
+.panel { display: none; padding: 16px; overflow-x: auto; }
+.panel.active { display: block; }
+.panel svg { max-width: 100%; }
+#status { font-size: 12px; color: var(--color-text-secondary); padding: 8px 16px; }
+</style>
+
+<div class="tabs" id="tabs"></div>
+<div id="status">Loading diagrams…</div>
+<div id="panels"></div>
+
+<script type="module">
+import mermaid from 'https://esm.sh/mermaid@11/dist/mermaid.esm.min.mjs';
+
+const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+await document.fonts.ready;
+mermaid.initialize({
+  startOnLoad: false,
+  theme: 'base',
+  fontFamily: '"Anthropic Sans", sans-serif',
+  themeVariables: {
+    darkMode: dark,
+    fontSize: '13px',
+    fontFamily: '"Anthropic Sans", sans-serif',
+    lineColor: dark ? '#9c9a92' : '#73726c',
+    textColor: dark ? '#c2c0b6' : '#3d3d3a',
+    primaryColor: dark ? '#2e2d3a' : '#f0effe',
+    primaryBorderColor: dark ? '#7f77dd' : '#534ab7',
+    primaryTextColor: dark ? '#c2c0b6' : '#3d3d3a',
+  },
+});
+
+const domains = [
+  {
+    name: "Users",
+    diagram: `erDiagram
+  users_user {
+    int id PK
+    int organizer_id FK
+    int invited_by_id FK
+  }
+  users_userprofile {
+    int id PK
+    int user_id FK
+  }
+  users_user_groups {
+    int user_id FK
+    int group_id FK
+  }
+  users_user_user_permissions {
+    int user_id FK
+    int permission_id FK
+  }
+  users_sessioncart {
+    int id PK
+    int user_id FK
+    int user_order_id FK
+  }
+  users_sessioncartitems {
+    int id PK
+    int session_cart_id FK
+  }
+  users_sessioncartitems_quotas {
+    int sessioncartitems_id FK
+    int quota_id FK
+  }
+  users_usersfavouriteevent {
+    int user_id FK
+    int event_id FK
+  }
+  users_user ||--o{ users_userprofile : "has profile"
+  users_user ||--o{ users_user_groups : "belongs to"
+  users_user ||--o{ users_user_user_permissions : "has"
+  users_user ||--o{ users_sessioncart : "has cart"
+  users_user }o--o{ users_user : "invited by"
+  users_sessioncart ||--o{ users_sessioncartitems : "contains"
+  users_sessioncartitems ||--o{ users_sessioncartitems_quotas : "has quotas"
+  users_user ||--o{ users_usersfavouriteevent : "favourites"`
+  },
+  {
+    name: "Auth & Roles",
+    diagram: `erDiagram
+  auth_group {
+    int id PK
+  }
+  auth_permission {
+    int id PK
+    int content_type_id FK
+  }
+  auth_group_permissions {
+    int group_id FK
+    int permission_id FK
+  }
+  django_content_type {
+    int id PK
+  }
+  user_auth_userroles {
+    int id PK
+    int organizer_id FK
+  }
+  user_auth_userroles_permissions {
+    int userroles_id FK
+    int permissions_id FK
+  }
+  user_auth_permissions {
+    int id PK
+  }
+  user_auth_userrolesassignments {
+    int id PK
+    int role_id FK
+    int user_id FK
+  }
+  user_auth_userrolesassignments_allowed_events {
+    int userrolesassignments_id FK
+    int events_id FK
+  }
+  user_auth_forgotpasswordlinks {
+    int id PK
+    int user_id FK
+  }
+  auth_group ||--o{ auth_group_permissions : "has"
+  auth_permission ||--o{ auth_group_permissions : "in"
+  django_content_type ||--o{ auth_permission : "types"
+  user_auth_userroles ||--o{ user_auth_userroles_permissions : "has"
+  user_auth_permissions ||--o{ user_auth_userroles_permissions : "in"
+  user_auth_userroles ||--o{ user_auth_userrolesassignments : "assigned via"
+  user_auth_userrolesassignments ||--o{ user_auth_userrolesassignments_allowed_events : "allows events"
+  users_user ||--o{ user_auth_forgotpasswordlinks : "has"`
+  },
+  {
+    name: "Organizers & KYC",
+    diagram: `erDiagram
+  organizers_organizer {
+    int id PK
+  }
+  organizers_kyc {
+    int id PK
+    int organizer_id FK
+    int bank_account_id FK
+  }
+  organizers_bankaccountdetails {
+    int id PK
+  }
+  organizers_organizerqueries {
+    int id PK
+    int organizer_id FK
+  }
+  kycs_kyc {
+    int id PK
+    int organizer_id FK
+  }
+  kycs_kycrejectionissue {
+    int id PK
+    int kyc_id FK
+  }
+  organizers_organizer ||--|| organizers_kyc : "has"
+  organizers_bankaccountdetails ||--|| organizers_kyc : "bank for"
+  organizers_organizer ||--o{ organizers_organizerqueries : "queries"
+  organizers_organizer ||--|| kycs_kyc : "kyc"
+  kycs_kyc ||--o{ kycs_kycrejectionissue : "rejected for"`
+  },
+  {
+    name: "Events",
+    diagram: `erDiagram
+  events_events {
+    int id PK
+    int organizer_id FK
+    int event_category_id FK
+    int locations_id FK
+  }
+  events_eventcategory {
+    int id PK
+  }
+  events_locations {
+    int id PK
+  }
+  events_eventtags {
+    int id PK
+    int category_name_id FK
+  }
+  events_events_tags {
+    int events_id FK
+    int eventtags_id FK
+  }
+  events_eventsettings {
+    int id PK
+    int event_id FK
+  }
+  events_eventfaq {
+    int id PK
+    int event_id FK
+  }
+  events_eventdaydescription {
+    int id PK
+    int event_id FK
+  }
+  events_eventphotosgallery {
+    int id PK
+    int event_id FK
+  }
+  events_eventvideogallery {
+    int id PK
+    int event_id FK
+  }
+  events_eventemailtemplate {
+    int id PK
+    int event_id FK
+  }
+  events_eventmessagetemplate {
+    int id PK
+    int event_id FK
+  }
+  events_eventwaiverforms {
+    int id PK
+    int event_id FK
+  }
+  events_eventadultwaiverforms {
+    int id PK
+    int event_id FK
+  }
+  events_eventcertificatetemplates {
+    int id PK
+    int event_id FK
+  }
+  events_eventmerchandisesequence {
+    int id PK
+    int event_id FK
+  }
+  events_remindersmscontent {
+    int id PK
+    int event_id FK
+  }
+  events_reportedevent {
+    int id PK
+    int event_id FK
+    int user_id FK
+  }
+  events_events ||--o{ events_events_tags : "tagged"
+  events_eventtags ||--o{ events_events_tags : "in"
+  events_eventcategory ||--o{ events_eventtags : "category"
+  events_events ||--|| events_eventsettings : "settings"
+  events_events ||--o{ events_eventfaq : "faqs"
+  events_events ||--o{ events_eventdaydescription : "days"
+  events_events ||--o{ events_eventphotosgallery : "photos"
+  events_events ||--o{ events_eventvideogallery : "videos"
+  events_events ||--o{ events_eventemailtemplate : "email tmpl"
+  events_events ||--o{ events_eventmessagetemplate : "msg tmpl"
+  events_events ||--|| events_eventwaiverforms : "waiver"
+  events_events ||--|| events_eventadultwaiverforms : "adult waiver"
+  events_events ||--|| events_eventcertificatetemplates : "cert tmpl"
+  events_events ||--|| events_eventmerchandisesequence : "merch seq"
+  events_events ||--o{ events_remindersmscontent : "reminders"
+  events_events ||--o{ events_reportedevent : "reported"`
+  },
+  {
+    name: "Quota & Discounts",
+    diagram: `erDiagram
+  events_quota {
+    int id PK
+    int event_id FK
+    int category_id FK
+    int currency_id FK
+  }
+  events_quotacategory {
+    int id PK
+    int organizer_id FK
+  }
+  events_currency {
+    int id PK
+  }
+  events_quotasequence {
+    int id PK
+    int quota_id FK
+  }
+  events_quotaaddons {
+    int id PK
+    int quota_id FK
+    int currency_id FK
+  }
+  events_custombibavailability {
+    int id PK
+    int quota_id FK
+  }
+  events_discounts {
+    int id PK
+    int event_id FK
+    int quota_id FK
+  }
+  events_discounts_bank_discounts {
+    int discounts_id FK
+    int paymentmethodsettings_id FK
+  }
+  events_discounts_loyalty_events {
+    int discounts_id FK
+    int events_id FK
+  }
+  events_eventgroupdiscount {
+    int id PK
+    int event_id FK
+  }
+  events_eventgroupdiscount_quotas {
+    int eventgroupdiscount_id FK
+    int quota_id FK
+  }
+  events_quota ||--o{ events_quotasequence : "sequenced"
+  events_quota ||--o{ events_quotaaddons : "addons"
+  events_quota ||--|| events_custombibavailability : "bib avail"
+  events_quota ||--o{ events_discounts : "discounts"
+  events_discounts ||--o{ events_discounts_bank_discounts : "bank disc"
+  events_discounts ||--o{ events_discounts_loyalty_events : "loyalty"
+  events_eventgroupdiscount ||--o{ events_eventgroupdiscount_quotas : "quotas"`
+  },
+  {
+    name: "Tickets",
+    diagram: `erDiagram
+  events_ticket {
+    int id PK
+    int quota_id FK
+    int user_id FK
+    int order_id FK
+    int discount_id FK
+    int UserOrderItem_id FK
+    int group_spoc_info_id FK
+  }
+  events_ticketmetadata {
+    int id PK
+    int ticket_id FK
+    int bib_collector_id FK
+    int verified_by_id FK
+    int bib_giver_id FK
+    int preverifier_id FK
+    int bib_giver_location_id FK
+  }
+  events_tickettransferhistory {
+    int id PK
+    int ticket_id FK
+    int transfer_initiator_id FK
+    int group_spoc_info_id FK
+  }
+  events_tickettransfernew {
+    int id PK
+    int ticket_id FK
+    int from_user_id FK
+    int to_user_id FK
+    int user_order_id FK
+  }
+  events_userformanswers {
+    int id PK
+    int ticket_id FK
+    int question_id FK
+    int order_id FK
+  }
+  events_participantattendance {
+    int id PK
+    int ticket_id FK
+  }
+  events_participantreferralcouponcodes {
+    int id PK
+    int participant_ticket_id FK
+  }
+  events_eventspectators {
+    int id PK
+    int ticket_id FK
+    int verified_by_id FK
+  }
+  events_offlineaddoncoupon {
+    int id PK
+    int ticket_id FK
+    int addon_id FK
+  }
+  events_ticket ||--|| events_ticketmetadata : "metadata"
+  events_ticket ||--o{ events_tickettransferhistory : "transfer hist"
+  events_ticket ||--o{ events_tickettransfernew : "transfer"
+  events_ticket ||--o{ events_userformanswers : "answers"
+  events_ticket ||--|| events_participantattendance : "attendance"
+  events_ticket ||--o{ events_participantreferralcouponcodes : "referral"
+  events_ticket ||--o{ events_eventspectators : "spectators"
+  events_ticket ||--o{ events_offlineaddoncoupon : "offline addon"`
+  },
+  {
+    name: "Payments",
+    diagram: `erDiagram
+  payments_userorders {
+    int id PK
+    int user_id FK
+    int payment_gateway_id FK
+    int platform_fee_fk_id FK
+    int discount_applied_id FK
+    int organizer_payout_details_id FK
+    int participant_referral_code_id FK
+  }
+  payments_userorderitem {
+    int id PK
+    int user_order_id FK
+    int quota_id FK
+  }
+  payments_userorderitem_discounts_applied {
+    int userorderitem_id FK
+    int discounts_id FK
+  }
+  payments_userorders_discounts_applied {
+    int userorders_id FK
+    int discounts_id FK
+  }
+  payments_userorderinvoice {
+    int id PK
+    int order_id FK
+    int event_id FK
+  }
+  payments_addonorderitem {
+    int id PK
+    int user_order_id FK
+    int merchendise_id FK
+    int discount_applied_id FK
+  }
+  payments_addoninvoice {
+    int id PK
+    int order_id FK
+    int addon_id FK
+  }
+  payments_payments {
+    int id PK
+    int gateway_id FK
+    int payment_for_id FK
+  }
+  payments_creditnote {
+    int id PK
+    int order_id FK
+  }
+  payments_transferticketinvoice {
+    int id PK
+    int transfer_id FK
+  }
+  payments_ticketpairdetails {
+    int id PK
+    int ticket_id FK
+  }
+  payments_paymentmethodsettings {
+    int id PK
+  }
+  payments_paymentmethodsettings_keys {
+    int paymentmethodsettings_id FK
+    int bankinformation_id FK
+  }
+  payments_bankinformation {
+    int id PK
+  }
+  payments_paymentgateways {
+    int id PK
+  }
+  payments_platformfee {
+    int id PK
+  }
+  payments_organizereventpayout {
+    int id PK
+    int event_id FK
+    int organizer_id FK
+  }
+  payments_userorders ||--o{ payments_userorderitem : "items"
+  payments_userorders ||--o{ payments_userorders_discounts_applied : "discounts"
+  payments_userorderitem ||--o{ payments_userorderitem_discounts_applied : "discounts"
+  payments_userorders ||--|| payments_userorderinvoice : "invoice"
+  payments_userorders ||--o{ payments_addonorderitem : "addon items"
+  payments_userorders ||--o{ payments_addoninvoice : "addon invoice"
+  payments_userorders ||--|| payments_creditnote : "credit note"
+  payments_payments ||--o{ payments_userorders : "pays for"
+  payments_paymentmethodsettings ||--o{ payments_paymentmethodsettings_keys : "keys"`
+  },
+  {
+    name: "Merchandise",
+    diagram: `erDiagram
+  merchendise_merchandise {
+    int id PK
+    int addon_category_id FK
+  }
+  merchendise_addoncategory {
+    int id PK
+  }
+  merchendise_merchandise_events {
+    int merchandise_id FK
+    int events_id FK
+  }
+  merchendise_merchandisevariant {
+    int id PK
+    int merchandise_id FK
+    int color_id FK
+  }
+  merchendise_color {
+    int id PK
+  }
+  merchendise_merchandisecolor {
+    int id PK
+    int merchandise_id FK
+    int color_id FK
+  }
+  merchendise_addonphotosgallery {
+    int id PK
+    int merchendise_id FK
+  }
+  merchendise_addondiscounts {
+    int id PK
+    int merchandise_id FK
+  }
+  merchendise_merchandisecart {
+    int id PK
+    int merchandise_id FK
+    int session_cart_id FK
+    int event_id FK
+  }
+  merchendise_shippingdetail {
+    int id PK
+    int session_cart_id FK
+    int user_id FK
+  }
+  merchendise_shipmenttrackingscan {
+    int id PK
+    int shipment_tracking_id FK
+  }
+  merchendise_shipmenttracking {
+    int id PK
+  }
+  merchendise_unicommercevariantmapping {
+    int id PK
+    int merchandise_id FK
+  }
+  merchendise_merchandise ||--o{ merchendise_merchandise_events : "in events"
+  merchendise_merchandise ||--o{ merchendise_merchandisevariant : "variants"
+  merchendise_merchandise ||--o{ merchendise_merchandisecolor : "colors"
+  merchendise_merchandise ||--o{ merchendise_addonphotosgallery : "photos"
+  merchendise_merchandise ||--o{ merchendise_addondiscounts : "discounts"
+  merchendise_merchandise ||--o{ merchendise_merchandisecart : "in cart"
+  merchendise_merchandise ||--o{ merchendise_unicommercevariantmapping : "unicommerce"
+  merchendise_shipmenttracking ||--o{ merchendise_shipmenttrackingscan : "scans"`
+  },
+  {
+    name: "Forms & UTM",
+    diagram: `erDiagram
+  events_formquestions {
+    int id PK
+    int event_id FK
+    int input_type_id FK
+  }
+  events_forminputtypes {
+    int id PK
+  }
+  events_formquestions_applied_to_quotas {
+    int formquestions_id FK
+    int quota_id FK
+  }
+  events_defaulteventquestions {
+    int id PK
+    int input_type_id FK
+  }
+  events_utmdata {
+    int id PK
+    int event_id FK
+    int quota_id FK
+  }
+  events_utmparticipantdata {
+    int id PK
+    int participant_utm_id FK
+    int quota_id FK
+  }
+  events_bibcollectors {
+    int id PK
+    int event_id FK
+  }
+  events_eventbibvenue {
+    int id PK
+    int event_id FK
+  }
+  events_eventbibvenuedate {
+    int id PK
+    int venue_id FK
+  }
+  events_eventbibcollectiondatetimes {
+    int id PK
+    int event_id FK
+  }
+  events_corporategroupsspocdetails {
+    int id PK
+    int event_id FK
+    int spoc_user_id FK
+  }
+  events_attendeegroup {
+    int id PK
+    int session_item_id FK
+  }
+  events_forminputtypes ||--o{ events_formquestions : "type"
+  events_formquestions ||--o{ events_formquestions_applied_to_quotas : "applies to"
+  events_forminputtypes ||--o{ events_defaulteventquestions : "default type"
+  events_utmdata ||--o{ events_utmparticipantdata : "participants"
+  events_eventbibvenue ||--o{ events_eventbibvenuedate : "dates"`
+  },
+  {
+    name: "Master Dashboard",
+    diagram: `erDiagram
+  masterdashboard_masterdashboarduserrole {
+    int id PK
+  }
+  masterdashboard_masterdashboardpermission {
+    int id PK
+  }
+  masterdashboard_masterdashboarduserrole_permissions {
+    int masterdashboarduserrole_id FK
+    int masterdashboardpermission_id FK
+  }
+  masterdashboard_masterdashboarduser {
+    int id PK
+  }
+  masterdashboard_masterdashboarduserrolesassignment {
+    int id PK
+    int role_id FK
+    int user_id FK
+  }
+  masterdashboard_masterdashboarduseractivityllog {
+    int id PK
+    int user_id FK
+    int Role_id FK
+    int kyc_id FK
+    int organizer_id FK
+  }
+  masterdashboard_organizerpayout {
+    int id PK
+    int organizer_id FK
+    int payment_processed_by_id FK
+  }
+  masterdashboard_passwordresetemaillog {
+    int id PK
+    int user_id FK
+  }
+  masterdashboard_masterdashboarduserrole ||--o{ masterdashboard_masterdashboarduserrole_permissions : "has"
+  masterdashboard_masterdashboardpermission ||--o{ masterdashboard_masterdashboarduserrole_permissions : "in"
+  masterdashboard_masterdashboarduserrole ||--o{ masterdashboard_masterdashboarduserrolesassignment : "assigned"
+  masterdashboard_masterdashboarduser ||--o{ masterdashboard_masterdashboarduserrolesassignment : "assigned to"
+  masterdashboard_masterdashboarduser ||--o{ masterdashboard_masterdashboarduseractivityllog : "activity"
+  masterdashboard_masterdashboarduser ||--o{ masterdashboard_masterdashboarduserrolesassignment : "role"
+  masterdashboard_masterdashboarduser ||--o{ masterdashboard_passwordresetemaillog : "reset"
+  masterdashboard_masterdashboarduser ||--o{ masterdashboard_organizerpayout : "processed"`
+  },
+  {
+    name: "Referrals & Misc",
+    diagram: `erDiagram
+  referrals_userenrollment {
+    int id PK
+    int user_id FK
+  }
+  referrals_referralstatus {
+    int id PK
+    int enrolled_user_id FK
+  }
+  referrals_referraltransactions {
+    int id PK
+    int enrolled_user_id FK
+  }
+  communications_communicationtypes {
+    int id PK
+  }
+  communications_eventcommunicationtemplates {
+    int id PK
+    int communication_type_id FK
+    int event_id FK
+  }
+  features_featureflags {
+    int id PK
+  }
+  features_eventfeatures {
+    int id PK
+    int event_id FK
+  }
+  features_eventfeatures_features {
+    int eventfeatures_id FK
+    int featureflags_id FK
+  }
+  dashboard_tracksheetdownload {
+    int id PK
+    int user_id FK
+  }
+  dashboard_tracksheetdownloadnew {
+    int id PK
+    int user_id FK
+    int event_id FK
+    int organizer_id FK
+    int quota_id FK
+  }
+  ui_management_homepagecarouselslots {
+    int id PK
+    int event_id FK
+  }
+  django_admin_log {
+    int id PK
+    int content_type_id FK
+    int user_id FK
+  }
+  referrals_userenrollment ||--o{ referrals_referralstatus : "status"
+  referrals_userenrollment ||--o{ referrals_referraltransactions : "transactions"
+  communications_communicationtypes ||--o{ communications_eventcommunicationtemplates : "templates"
+  features_eventfeatures ||--o{ features_eventfeatures_features : "flags"
+  features_featureflags ||--o{ features_eventfeatures_features : "in"`
+  }
+];
+
+const tabsEl = document.getElementById('tabs');
+const panelsEl = document.getElementById('panels');
+const statusEl = document.getElementById('status');
+
+domains.forEach((d, i) => {
+  const tab = document.createElement('div');
+  tab.className = 'tab' + (i === 0 ? ' active' : '');
+  tab.textContent = d.name;
+  tab.dataset.index = i;
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById('panel-' + i).classList.add('active');
+  };
+  tabsEl.appendChild(tab);
+
+  const panel = document.createElement('div');
+  panel.className = 'panel' + (i === 0 ? ' active' : '');
+  panel.id = 'panel-' + i;
+  panel.innerHTML = '<div style="color:var(--color-text-secondary);font-size:13px;padding:20px">Rendering…</div>';
+  panelsEl.appendChild(panel);
+});
+
+statusEl.textContent = 'Rendering ' + domains.length + ' diagrams…';
+
+for (let i = 0; i < domains.length; i++) {
+  try {
+    const { svg } = await mermaid.render('erd-svg-' + i, domains[i].diagram);
+    const panel = document.getElementById('panel-' + i);
+    panel.innerHTML = svg;
+
+    panel.querySelectorAll('svg .node').forEach(node => {
+      const firstPath = node.querySelector('path[d]');
+      if (!firstPath) return;
+      const d = firstPath.getAttribute('d');
+      const nums = d.match(/-?[\d.]+/g)?.map(Number);
+      if (!nums || nums.length < 8) return;
+      const xs = [nums[0], nums[2], nums[4], nums[6]];
+      const ys = [nums[1], nums[3], nums[5], nums[7]];
+      const x = Math.min(...xs), y = Math.min(...ys);
+      const w = Math.max(...xs) - x, h = Math.max(...ys) - y;
+      const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      rect.setAttribute('x', x); rect.setAttribute('y', y);
+      rect.setAttribute('width', w); rect.setAttribute('height', h);
+      rect.setAttribute('rx', '8');
+      for (const a of ['fill', 'stroke', 'stroke-width', 'class', 'style']) {
+        if (firstPath.hasAttribute(a)) rect.setAttribute(a, firstPath.getAttribute(a));
+      }
+      firstPath.replaceWith(rect);
+    });
+
+    panel.querySelectorAll('svg .row-rect-odd path, svg .row-rect-even path').forEach(p => {
+      p.setAttribute('stroke', 'none');
+    });
+
+    statusEl.textContent = 'Rendered ' + (i + 1) + ' / ' + domains.length + ' domains';
+  } catch(e) {
+    document.getElementById('panel-' + i).innerHTML = '<pre style="font-size:11px;color:var(--color-text-danger)">' + e.message + '</pre>';
+  }
+}
+statusEl.textContent = 'All ' + domains.length + ' domain diagrams ready — click tabs to explore';
+</script>
